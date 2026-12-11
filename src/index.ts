@@ -13,6 +13,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { OverlayHandle } from "@earendil-works/pi-tui";
 import { Text } from "@earendil-works/pi-tui";
 import { CronScheduler } from "./scheduler.js";
+import { setupPichamber, isKeeperChild } from "./pichamber/index.js";
 import { loadSettings, type ScheduleSettings, saveSettings } from "./settings.js";
 import { CronStorage } from "./storage.js";
 import { createCronTool } from "./tool.js";
@@ -141,11 +142,17 @@ export default async function (pi: ExtensionAPI) {
     scheduler = new CronScheduler(storage, pi, ctx);
     widget = new CronWidget(storage, scheduler, pi, isWidgetVisible, ctx.sessionManager.getSessionId());
 
-    scheduler.start();
+    // A keeper's child run is a one-shot headless session: it must not arm
+    // timers or prune the job store the keeper owns (it may still create jobs
+    // through the tool). Without this, "past time" one-shots get disabled and
+    // the shutdown sweep deletes them.
+    if (!isKeeperChild()) {
+      scheduler.start();
 
-    // Show widget
-    if (isWidgetVisible()) {
-      widget.show(ctx);
+      // Show widget
+      if (isWidgetVisible()) {
+        widget.show(ctx);
+      }
     }
   };
 
@@ -167,6 +174,8 @@ export default async function (pi: ExtensionAPI) {
   const autoCleanupDisabledJobs = (ctx: any) => {
     // Only sweep our own (or unbound) disabled jobs — never another session's.
     if (!storage) return;
+    // A keeper child never owns the store; deleting from it would eat jobs.
+    if (isKeeperChild()) return;
     const mySessionId = ctx.sessionManager.getSessionId();
     const disabledJobs = storage
       .getAllJobs()
@@ -187,6 +196,15 @@ export default async function (pi: ExtensionAPI) {
       autoCleanupDisabledJobs(ctx);
     }
     initializeSession(ctx);
+    // PiChamber half: rail panel, /sched, chat cards, and the keeper that owns
+    // jobs without a `session` field. A no-op under plain pi for everything
+    // except the keeper (which is how jobs fire with no session open).
+    await setupPichamber({
+      pi,
+      ctx,
+      getScheduler: () => scheduler,
+      getStorage: () => storage,
+    });
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {

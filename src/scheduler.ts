@@ -179,6 +179,16 @@ export class CronScheduler {
   }
 
   /**
+   * Run a job's prompt right now, exactly as its own timer would: the same
+   * injection, the same statistics, the same subagent path.
+   */
+  runNow(id: string): void {
+    const job = this.storage.getJob(id);
+    if (!job) return;
+    void this.executeJob(job);
+  }
+
+  /**
    * Get next run time for a job
    */
   getNextRun(jobId: string): Date | null {
