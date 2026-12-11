@@ -191,7 +191,8 @@ const fire = (job: CronJob, projectCwd: string, reason: "schedule" | "request"):
   const at = new Date();
   const name = `job:${job.name}@${stamp()}`;
   mkdirSync(all.runsDir, { recursive: true });
-  const logPath = join(all.runsDir, `${job.name.replace(/[^\w.-]+/g, "_")}-${stamp()}.log`);
+  const logName = `${job.name.replace(/[^\w.-]+/g, "_")}-${stamp()}.log`;
+  const logPath = join(all.runsDir, logName);
   appendRun({
     at: at.toISOString(),
     jobId: job.id,
@@ -201,6 +202,7 @@ const fire = (job: CronJob, projectCwd: string, reason: "schedule" | "request"):
     ...(job.model ? { model: job.model } : {}),
     status: "running",
     source: "keeper",
+    log: logName,
   });
 
   const flags = ["-p", job.prompt, "--name", name, ...(config.flags ?? ["-a", "-ns"])];
@@ -274,6 +276,7 @@ const fire = (job: CronJob, projectCwd: string, reason: "schedule" | "request"):
         ? { error: error?.message ?? (killedByTimeout ? `timed out after ${timeoutSec}s` : `exited with ${signal ?? code}`) }
         : {}),
       source: "keeper",
+      log: logName,
     });
     log(`${job.name}: ${status} in ${Math.round(durationMs / 1000)}s (${logPath})`);
   };
@@ -471,6 +474,18 @@ const startDashboard = () => {
         return send(200, "application/json", JSON.stringify(snapshot()));
       } catch (error) {
         return send(500, "application/json", JSON.stringify({ error: String(error) }));
+      }
+    }
+    if (request.method === "GET" && url.pathname === "/run-log") {
+      const name = url.searchParams.get("name") ?? "";
+      // Only a plain file name inside runs/.
+      if (!/^[\w.@-]+\.log$/.test(name) || name.includes("..")) return send(400, "text/plain", "bad name");
+      try {
+        const body = readFileSync(join(all.runsDir, name), "utf-8");
+        const tail = body.length > 65_536 ? `…(trimmed)\n${body.slice(-65_536)}` : body;
+        return send(200, "text/plain; charset=utf-8", tail);
+      } catch {
+        return send(404, "text/plain", "no such log");
       }
     }
     if (request.method === "POST" && url.pathname === "/action") {

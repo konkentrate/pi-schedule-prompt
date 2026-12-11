@@ -32,6 +32,8 @@ export interface RunRecord {
   error?: string;
   sessionId?: string;
   source?: "live" | "keeper" | "session";
+  /** Basename of the full run log in `runs/`, when there is one. */
+  log?: string;
 }
 
 const MAX_BYTES = 512 * 1024;
@@ -72,6 +74,7 @@ const trimRecord = (record: RunRecord): RunRecord => {
     ...(error ? { error } : {}),
     ...(record.sessionId ? { sessionId: record.sessionId } : {}),
     ...(record.source ? { source: record.source } : {}),
+    ...(record.log ? { log: record.log } : {}),
   };
 };
 
