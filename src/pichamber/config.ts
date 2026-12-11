@@ -101,3 +101,12 @@ export const keeperConfig = (): KeeperConfig => {
   cachedAt = stamp;
   return cached;
 };
+
+/**
+ * Whether unbound jobs belong to the keeper.
+ *
+ * Without a keeper (plain `pi`, no `keeper.json`) they keep upstream's rule and
+ * fire in whatever session is open. With one, the extension must not arm them
+ * as well, or every job would run twice.
+ */
+export const keeperOwnsUnboundJobs = (): boolean => keeperConfig().enabled;

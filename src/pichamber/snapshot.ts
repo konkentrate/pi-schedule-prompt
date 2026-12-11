@@ -14,6 +14,7 @@ import type { CronJob } from "../types.js";
 import { humanizeCron, displaySchedule } from "../scheduler.js";
 import { keeperConfig, paths } from "./config.js";
 import { projectLabel, type ProjectJobs } from "./jobs.js";
+import { ownerInfo } from "./owner.js";
 import type { RunRecord, RunStatus } from "./runs.js";
 
 export interface KeeperState {
@@ -48,6 +49,13 @@ export interface SnapJob {
   mode: "chat" | "keeper";
   owner: "this" | "other" | "shared";
   ownerSession?: string;
+  /** The opening line of the conversation that owns the job. */
+  ownerTitle?: string;
+  ownerLastActiveAt?: string;
+  /** The owning conversation no longer exists on disk. */
+  ownerMissing?: boolean;
+  /** The job lives in the folder this chat is in (so it can be bound here). */
+  inThisFolder: boolean;
   createdAt?: string;
   last?: {
     at: string;
@@ -200,6 +208,7 @@ export const buildSnapshot = ({ projects, runs, keeper, sessionId, sessionCwd, h
     for (const job of project.jobs) {
       const fires = nextFireTimes(job);
       const owner: SnapJob["owner"] = !job.session ? "shared" : job.session === sessionId ? "this" : "other";
+      const owner_ = owner === "other" ? ownerInfo(job.session) : undefined;
       const last = latest.get(job.id);
       jobs.push({
         id: job.id,
@@ -223,6 +232,10 @@ export const buildSnapshot = ({ projects, runs, keeper, sessionId, sessionCwd, h
         mode: job.session ? "chat" : "keeper",
         owner,
         ...(job.session ? { ownerSession: job.session } : {}),
+        ...(owner_?.title ? { ownerTitle: owner_.title } : {}),
+        ...(owner_?.lastActiveAt ? { ownerLastActiveAt: owner_.lastActiveAt } : {}),
+        ...(owner_ ? { ownerMissing: owner_.missing } : {}),
+        inThisFolder: Boolean(sessionCwd) && project.cwd === sessionCwd,
         ...(job.createdAt ? { createdAt: job.createdAt } : {}),
         ...(last
           ? {

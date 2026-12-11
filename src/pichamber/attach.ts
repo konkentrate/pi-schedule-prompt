@@ -223,28 +223,58 @@ const removeJob = async (rt: Runtime, id: string): Promise<void> => {
   await refreshFor(rt);
 };
 
+/** Ask the keeper to run one job once, in its own folder, with no chat. */
+const askKeeper = async (rt: Runtime, id: string, name: string): Promise<void> => {
+  try {
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    const dir = paths().requestsDir;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${dir}/${id}.json`, JSON.stringify({ at: new Date().toISOString(), by: rt.sessionId }), "utf-8");
+    notify(rt, `${name}: asked the keeper to run it now (headless, output in the run history).`);
+  } catch (error) {
+    notify(rt, `Could not ask the keeper: ${String(error)}`, "error");
+  }
+};
+
 const runNow = async (rt: Runtime, id: string): Promise<void> => {
   const found = findJob(id);
   if (!found) return notify(rt, `No scheduled job with id ${id}.`, "warning");
-  if (found.project.missing) return notify(rt, `The project folder for ${found.job.name} is gone.`, "error");
-  if (!found.job.session) {
-    // A keeper job: ask the keeper, which owns that clock.
-    try {
-      const { mkdirSync, writeFileSync } = await import("node:fs");
-      const dir = paths().requestsDir;
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(`${dir}/${id}.json`, JSON.stringify({ at: new Date().toISOString(), by: rt.sessionId }), "utf-8");
-      notify(rt, `${found.job.name}: asked the keeper to run it now.`);
-    } catch (error) {
-      notify(rt, `Could not ask the keeper: ${String(error)}`, "error");
-    }
-    return;
+  if (found.project.missing) return notify(rt, `${found.job.name}: its project folder is gone.`, "error");
+
+  // Keeper jobs always run headless.
+  if (!found.job.session) return askKeeper(rt, id, found.job.name);
+
+  // A chat job bound to this chat: run it here, with this turn's context.
+  if (sameCwd(rt.cwd, found.project.cwd) && found.job.session === rt.sessionId) {
+    rt.options.getScheduler()?.runNow(id);
+    return notify(rt, `${found.job.name}: running now.`);
   }
-  if (!sameCwd(rt.cwd, found.project.cwd) || found.job.session !== rt.sessionId) {
-    return notify(rt, `${found.job.name} belongs to another chat; open it there to run it now.`, "warning");
+
+  // A chat job bound to some other conversation: do not make the user hunt for
+  // it. Run it headless now; "Use this chat" permanently rebinds it.
+  return askKeeper(rt, id, found.job.name);
+};
+
+/** Point a job at this chat, or at the keeper, without hunting for the owner. */
+const rebind = async (rt: Runtime, id: string, to: "chat" | "keeper"): Promise<void> => {
+  const found = findJob(id);
+  if (!found) return notify(rt, `No scheduled job with id ${id}.`, "warning");
+  if (to === "chat" && !sameCwd(rt.cwd, found.project.cwd)) {
+    return notify(rt, `${found.job.name} lives in another folder; open a chat there to bind it.`, "warning");
   }
-  rt.options.getScheduler()?.runNow(id);
-  notify(rt, `${found.job.name}: running now.`);
+  const store = new CronStorage(found.project.cwd);
+  if (to === "chat") {
+    store.updateJob(id, { session: rt.sessionId });
+  } else {
+    // `undefined` drops the key on save, which is what "no session" means.
+    store.updateJob(id, { session: undefined });
+  }
+  const updated = store.getJob(id);
+  if (sameCwd(rt.cwd, found.project.cwd) && updated) rt.options.getScheduler()?.updateJob(id, updated);
+  notify(rt, to === "chat"
+    ? `${found.job.name} now runs in this chat.`
+    : `${found.job.name} now runs on the keeper (no chat needed).`);
+  await refreshFor(rt);
 };
 
 const summary = (rt: Runtime): string => {
@@ -260,7 +290,7 @@ const summary = (rt: Runtime): string => {
 
 const registerCommand = (rt: Runtime): void => {
   rt.pi.registerCommand("sched", {
-    description: "Scheduled prompts: list, enable/disable, remove, run now",
+    description: "Scheduled prompts: list, enable/disable, remove, run now, bind/keeper",
     handler: async (args: string) => {
       const [verb, id] = String(args ?? "").trim().split(/\s+/);
       switch (verb) {
@@ -278,8 +308,12 @@ const registerCommand = (rt: Runtime): void => {
           return id ? removeJob(rt, id) : notify(rt, "usage: /sched remove <jobId>", "warning");
         case "run":
           return id ? runNow(rt, id) : notify(rt, "usage: /sched run <jobId>", "warning");
+        case "bind":
+          return id ? rebind(rt, id, "chat") : notify(rt, "usage: /sched bind <jobId>", "warning");
+        case "keeper":
+          return id ? rebind(rt, id, "keeper") : notify(rt, "usage: /sched keeper <jobId>", "warning");
         default:
-          return notify(rt, `Unknown: ${verb}. Try list, refresh, enable, disable, remove, run.`, "warning");
+          return notify(rt, `Unknown: ${verb}. Try list, refresh, enable, disable, remove, run, bind, keeper.`, "warning");
       }
     },
   });

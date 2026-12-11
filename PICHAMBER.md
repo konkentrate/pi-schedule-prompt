@@ -15,6 +15,8 @@ exactly like upstream (only the keeper is shared, and only if you configure it).
 | **`/sched`** command: `list`, `refresh`, `enable|disable <id>`, `remove <id>`, `run <id>` | — | `src/pichamber/attach.ts` |
 | **chat card** for `schedule_prompt` results, with "Open in panel" | — | `src/pichamber/attach.ts` |
 | **run history** (`runs.jsonl`: status, duration, output tail; per-run logs) | only `lastRun`/`runCount` | `src/pichamber/runs.ts` |
+| **who owns a chat-bound job**: the opening line of that conversation and when it was last active | — | `src/pichamber/owner.ts` |
+| **re-bind in one click**: "Use this chat" / "Keeper mode" | — | `/sched bind`, `/sched keeper` |
 | **keeper**: a detached process that fires jobs with no session open | — | `src/keeper.ts` |
 
 Upstream files are untouched except for a four-line hook in `src/index.ts`
@@ -37,6 +39,22 @@ detached process, so nothing evicts it.
 
 With no `keeper.json` (a host that only runs plain `pi`), unbound jobs keep
 upstream's behaviour: they fire in whatever session is open.
+
+### Chat jobs are not a life sentence
+
+`session` says *where* a job runs, not which conversation you have to find
+again. The panel resolves the owning conversation's first line and last
+activity from its session file, and offers:
+
+- **Use this chat** — rebind the job to the chat you are reading (only in the
+  job's own folder, since a session can only arm its own project's jobs).
+- **Keeper mode** — drop the binding, so the job runs headless on the clock.
+- **Run now** on a job bound to another conversation runs it **headless through
+  the keeper** instead of refusing: the output lands in the run history, not in
+  a chat you may have archived months ago.
+
+If the owning session file is gone entirely, the row says so
+("the chat that owned it is gone") and the two buttons above resolve it.
 
 ## Configuration
 

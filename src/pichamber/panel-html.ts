@@ -52,7 +52,8 @@ export const PANEL_HTML = `<!doctype html>
   .acts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
   button{font:inherit;font-size:11.5px;padding:3px 9px;border-radius:6px;border:1px solid var(--border);
     background:transparent;color:var(--fg);cursor:pointer}
-  button:hover{border-color:var(--muted)}
+  button:hover:not(:disabled){border-color:var(--muted)}
+  button:disabled{opacity:.45;cursor:not-allowed}
   button.primary{background:color-mix(in srgb, var(--accent) 18%, transparent);border-color:color-mix(in srgb, var(--accent) 45%, var(--border))}
   button.danger:hover{color:var(--bad);border-color:var(--bad)}
   .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;font-size:11.5px;color:var(--muted)}
@@ -187,6 +188,16 @@ export const PANEL_HTML = `<!doctype html>
     if (isOpen) html += detail(job);
     return html;
   }
+  function ownerLine(job) {
+    if (job.owner === "shared" || job.mode === "keeper") return "keeper — no chat, fires on the clock";
+    if (job.owner === "this") return "this chat";
+    if (job.ownerMissing) {
+      return '<span class="bad">the chat that owned it is gone</span> <span class="mut">— bind it below</span>';
+    }
+    var where = job.ownerTitle ? "\u201c" + esc(job.ownerTitle) + "\u201d" : esc((job.ownerSession || "").slice(0, 18)) + "\u2026";
+    var active = job.ownerLastActiveAt ? " · active " + esc(rel(job.ownerLastActiveAt)) : "";
+    return "another chat · " + where + '<span class="mut">' + active + "</span>";
+  }
   function detail(job) {
     var runs = (last && last.runs ? last.runs : []).filter(function (r) { return r.jobId === job.id; }).slice(-6).reverse();
     var rows = runs.map(function (r) {
@@ -202,19 +213,23 @@ export const PANEL_HTML = `<!doctype html>
     var nexts = (job.nextRuns || []).map(function (iso) {
       return esc(clock(iso)) + (offsetMin === 0 ? "" : " (" + esc(utc(iso)) + ")");
     }).join(" · ");
+    var headless = job.mode === "chat" && job.owner === "other";
     return '<div class="det" data-det="' + esc(job.id) + '">' +
       '<div class="acts">' +
         '<button data-act="' + (job.enabled ? "disable" : "enable") + '"' + (job.projectMissing ? " disabled" : "") + ">" + (job.enabled ? "Disable" : "Enable") + "</button>" +
-        '<button data-act="run" class="primary"' + (job.projectMissing ? " disabled" : "") + ">Run now</button>" +
+        '<button data-act="run" class="primary"' + (job.projectMissing ? " disabled" : "") + ">" + (headless ? "Run now (headless)" : "Run now") + "</button>" +
         '<button data-act="remove" class="danger">Remove</button>' +
+      "</div>" +
+      '<div class="acts">' +
+        (job.owner === "this" ? "" : '<button data-act="bind"' + (job.inThisFolder ? ' title="It will fire in the chat you are reading"' : ' disabled title="Open a chat in that folder to bind it there"') + ">Use this chat</button>") +
+        (job.mode === "keeper" ? "" : '<button data-act="keeper" title="No chat: it fires on the clock">Keeper mode</button>') +
       "</div>" +
       '<div class="kv">' +
         "<span>status</span><b>" + (job.enabled ? "enabled" : "disabled") + " · " + esc(job.type) + " · " + esc(job.mode) + "</b>" +
         "<span>schedule</span><b>" + esc(job.human) + " · " + esc(job.schedule) + "</b>" +
         (job.model ? "<span>model</span><b>" + esc(job.model) + "</b>" : "") +
         (job.notify ? "<span>notify</span><b>wakes the chat</b>" : "") +
-        "<span>owner</span><b>" + (job.owner === "shared" ? "keeper (no chat)" : job.owner === "this" ? "this chat" : "another chat") + "</b>" +
-        (job.ownerSession ? "<span>session</span><b>" + esc(job.ownerSession.slice(0, 18)) + "…</b>" : "") +
+        "<span>runs in</span><b>" + ownerLine(job) + "</b>" +
         "<span>runs</span><b>" + job.runCount + (job.last ? " · last " + esc(rel(job.last.at)) + (job.last.durationMs ? " in " + esc(dur(job.last.durationMs)) : "") : "") + "</b>" +
         (nexts ? "<span>next</span><b>" + nexts + "</b>" : "") +
         "<span>project</span><b>" + esc(job.projectPath || "—") + (job.projectMissing ? ' <span class="warn">(missing)</span>' : "") + "</b>" +

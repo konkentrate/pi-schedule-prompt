@@ -1,5 +1,7 @@
 import type { ExtensionAPI, ExtensionContext, UIPromptKind } from "@earendil-works/pi-coding-agent";
 import { Cron } from "croner";
+
+import { keeperOwnsUnboundJobs } from "./pichamber/config.js";
 import type { CronStorage } from "./storage.js";
 import { runSubagentOnce, type SubagentResult } from "./subagent.js";
 import type { CronChangeEvent, CronJob, CronJobType } from "./types.js";
@@ -101,9 +103,14 @@ export class CronScheduler {
     }
   }
 
-  /** Unbound jobs (no `session` field) load for everyone. */
+  /**
+   * A session fires the jobs bound to it. Unbound jobs belong to the keeper
+   * when one is configured (see pichamber/config.ts); with no keeper they load
+   * for everyone, exactly as upstream.
+   */
   static isLoadedFor(job: CronJob, sessionId: string | undefined): boolean {
-    return !job.session || job.session === sessionId;
+    if (job.session) return job.session === sessionId;
+    return !keeperOwnsUnboundJobs();
   }
 
   /**
