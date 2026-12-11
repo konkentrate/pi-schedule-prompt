@@ -88,6 +88,13 @@ If the owning session file is gone entirely, the row says so
   `pi-provider-litellm`, leaving Pi with no models.
 - `timeoutSec` — per run; SIGTERM, then SIGKILL after 60 s.
 - `historyLimit` — how many runs the panel asks for.
+- `sessions` — what happens to a run's transcript:
+  - `"hidden"` (default) — kept under `schedule-prompts/sessions/`, out of
+    PiChamber's conversation list;
+  - `"visible"` — a normal session in the job's project named
+    `job:<name>@<stamp>`, so every run is a browsable conversation (and one
+    more row in that project);
+  - `"none"` — `--no-session`; only the run history and the per-run log remain.
 
 State lives beside the jobs:
 
@@ -147,8 +154,9 @@ git merge upstream/master      # our code is in new files + tiny hooks
 - The keeper starts from the next session that begins after it is not running
   (no systemd, no boot hook). It survives session disposal, tab closes and
   daemon restarts; it dies with the container.
-- A keeper run is a normal Pi session (`--name "job:<name>@<stamp>"`), so each
-  run is browsable in PiChamber and its transcript is kept.
+- A keeper run is a real Pi session, named `job:<name>@<stamp>`. Where its
+  transcript goes is the `sessions` setting above; `hidden` keeps it out of the
+  project's conversation list while still leaving a full transcript on disk.
 - Idle jobs (`type: "idle"`) stay session-only: "idle" describes a person, not
   a clock.
 - `notify` has no meaning for keeper jobs (there is no chat to wake).

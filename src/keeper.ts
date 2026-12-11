@@ -203,7 +203,17 @@ const fire = (job: CronJob, projectCwd: string, reason: "schedule" | "request"):
     source: "keeper",
   });
 
-  const flags = ["-p", job.prompt, "--name", name, ...(config.flags ?? ["-a", "-ns", "--no-lens"])];
+  const flags = ["-p", job.prompt, "--name", name, ...(config.flags ?? ["-a", "-ns"])];
+  // Where the run's transcript lives. Operators that can be inspected later are
+  // worth keeping, but one session row per run in the project's conversation
+  // list is noise, so the default keeps them out of PiChamber's view.
+  if ((config.sessions ?? "hidden") === "none") {
+    flags.push("--no-session");
+  } else if ((config.sessions ?? "hidden") === "hidden") {
+    const dir = join(all.root, "sessions");
+    mkdirSync(dir, { recursive: true });
+    flags.push("--session-dir", dir);
+  }
   if (job.model) flags.push("--model", job.model);
   if (job.extensions === false) flags.push("--no-extensions");
 

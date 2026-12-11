@@ -35,6 +35,16 @@ export interface KeeperConfig {
   historyLimit?: number;
   /** Loopback port of the keeper's own dashboard (default 7788). */
   port?: number;
+  /**
+   * Where a keeper run's transcript goes.
+   * - `"hidden"` (default): written under schedule-prompts/sessions, so the
+   *   full transcript is kept but does not appear in PiChamber's session list.
+   * - `"visible"`: a normal session in the job's project, named
+   *   `job:<name>@<stamp>` (browsable, one row per run).
+   * - `"none"`: `--no-session`, no transcript at all; the run history and the
+   *   per-run log are all that remain.
+   */
+  sessions?: "hidden" | "visible" | "none";
 }
 
 export interface SchedulerPaths {
@@ -96,6 +106,9 @@ export const keeperConfig = (): KeeperConfig => {
       ...(Array.isArray(parsed.flags) ? { flags: parsed.flags.filter((f) => typeof f === "string") } : {}),
       ...(Number.isInteger(parsed.historyLimit) ? { historyLimit: parsed.historyLimit as number } : {}),
       ...(Number.isInteger(parsed.port) ? { port: parsed.port as number } : {}),
+      ...(parsed.sessions === "hidden" || parsed.sessions === "visible" || parsed.sessions === "none"
+        ? { sessions: parsed.sessions }
+        : {}),
     };
   } catch (error) {
     console.error(`[pi-schedule-prompt] unreadable keeper config at ${file}:`, error);
