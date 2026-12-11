@@ -33,6 +33,8 @@ export interface KeeperConfig {
   flags?: string[];
   /** How many recent runs the panel asks for (default 200). */
   historyLimit?: number;
+  /** Loopback port of the keeper's own dashboard (default 7788). */
+  port?: number;
 }
 
 export interface SchedulerPaths {
@@ -93,6 +95,7 @@ export const keeperConfig = (): KeeperConfig => {
       ...(Number.isInteger(parsed.timeoutSec) ? { timeoutSec: parsed.timeoutSec as number } : {}),
       ...(Array.isArray(parsed.flags) ? { flags: parsed.flags.filter((f) => typeof f === "string") } : {}),
       ...(Number.isInteger(parsed.historyLimit) ? { historyLimit: parsed.historyLimit as number } : {}),
+      ...(Number.isInteger(parsed.port) ? { port: parsed.port as number } : {}),
     };
   } catch (error) {
     console.error(`[pi-schedule-prompt] unreadable keeper config at ${file}:`, error);

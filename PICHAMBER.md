@@ -37,8 +37,18 @@ session after five minutes, and releases a folder's sessions immediately), so a
 job scheduled further out would almost never fire. The keeper is a plain
 detached process, so nothing evicts it.
 
-With no `keeper.json` (a host that only runs plain `pi`), unbound jobs keep
-upstream's behaviour: they fire in whatever session is open.
+**The default is keeper.** A session's runtime is disposed after five minutes
+idle (and immediately when its folder is released), so a chat-bound job
+scheduled further out would almost never fire — anything that close is a
+`sleep` the agent can do itself. New jobs therefore get no `session` and belong
+to the keeper; bind one to a chat only when you want the result *in* that
+conversation (idle jobs, "continue what we were doing", reminders you are
+watching for).
+
+`defaultJobScope` in `schedule-prompts-settings.json` still overrides this
+(`"session"` to go back to upstream's default). With no `keeper.json` at all
+(a host that only runs plain `pi`), unbound jobs keep upstream's behaviour and
+fire in whatever session is open.
 
 ### Chat jobs are not a life sentence
 
@@ -90,6 +100,27 @@ State lives beside the jobs:
   keeper.pid / keeper.lock / keeper.state.json
   requests/<jobId>.json         "run now" from the panel to the keeper
 ```
+
+## The session-free dashboard
+
+A rail panel needs a session to exist. The keeper also serves the **same page**
+over plain HTTP, so it can be opened at any time — no session, no folder, no
+PiChamber change:
+
+```
+http://127.0.0.1:7788/          the page (title "Schedules")
+http://127.0.0.1:7788/state.json  the snapshot the page polls every 5 s
+POST /action                     {"command":"sched","args":"disable <jobId>"}
+```
+
+Open it in PiChamber's **Browser** surface (always on the rail, no session
+needed) and keep it as a tab, or bookmark the URL. It is bound to `127.0.0.1`
+inside the container on purpose: nothing outside can reach it. The port is
+`port` in `keeper.json`.
+
+The extension still declares the same UI as a rail panel for whichever session
+you are in; both render `src/pichamber/panel-html.ts` and differ only in how
+they get data (`window.pichamber` vs `fetch`).
 
 ## Install
 

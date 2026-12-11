@@ -10,12 +10,20 @@
 export const PANEL_ID = "schedules";
 
 export const PANEL_HTML = `<!doctype html>
-<html><head><meta charset="utf-8"><style>
+<html><head><meta charset="utf-8"><title>Schedules</title><style>
   :root{
-    --bg: var(--pc-bg, #1b1b1b); --surface: var(--pc-surface, #242424); --fg: var(--pc-fg, #e8e8e8);
-    --muted: var(--pc-muted, #9a9a9a); --border: var(--pc-border, #3a3a3a); --accent: var(--pc-accent, #7aa2f7);
-    --good: var(--pc-good, #4fb477); --warn: var(--pc-warn, #d6a33c); --bad: var(--pc-bad, #e05c5c);
+    color-scheme: light dark;
+    --bg: var(--pc-bg, #ffffff); --surface: var(--pc-surface, #f5f5f3); --fg: var(--pc-fg, #1c1c1b);
+    --muted: var(--pc-muted, #6a6a66); --border: var(--pc-border, #e3e3de); --accent: var(--pc-accent, #2f6feb);
+    --good: var(--pc-good, #2b7a4b); --warn: var(--pc-warn, #a3701a); --bad: var(--pc-bad, #bf3b3b);
     --mono: var(--pc-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root{
+      --bg: var(--pc-bg, #171717); --surface: var(--pc-surface, #232322); --fg: var(--pc-fg, #e8e8e6);
+      --muted: var(--pc-muted, #9a9a94); --border: var(--pc-border, #383836); --accent: var(--pc-accent, #7aa2f7);
+      --good: var(--pc-good, #4fb477); --warn: var(--pc-warn, #d6a33c); --bad: var(--pc-bad, #e05c5c);
+    }
   }
   html{background:transparent}
   body{margin:0;padding:10px 12px 16px;background:transparent;color:var(--fg);
@@ -74,6 +82,9 @@ export const PANEL_HTML = `<!doctype html>
 <script>
 (function () {
   var PC = window.pichamber || {};
+  // Two hosts: PiChamber's frame (window.pichamber) or the keeper's own page
+  // (plain HTTP). Same markup and actions, different transport.
+  var REMOTE = typeof PC.onData !== "function";
   var filter = "all";
   var openId = null;
   var last = null;
@@ -280,12 +291,12 @@ export const PANEL_HTML = `<!doctype html>
     var btn = el.closest("[data-act]");
     if (btn) {
       var act = btn.getAttribute("data-act");
-      if (act === "refresh") { PC.run && PC.run("sched", "refresh"); return; }
+      if (act === "refresh") { send("sched", "refresh"); if (REMOTE) poll(); return; }
       var det = el.closest("[data-det]");
       var id = det ? det.getAttribute("data-det") : null;
       if (!id) return;
       if (act === "remove" && !confirm("Remove job " + id + "?")) return;
-      if (PC.run) { btn.disabled = true; PC.run("sched", act + " " + id); }
+      btn.disabled = true; send("sched", act + " " + id);
       return;
     }
     var rowEl = el.closest("[data-id]");
@@ -296,9 +307,25 @@ export const PANEL_HTML = `<!doctype html>
     }
   });
 
+  function send(command, args) {
+    if (!REMOTE) { if (PC.run) PC.run(command, args); return; }
+    fetch("action", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ command: command, args: args })
+    }).then(function () { poll(); }).catch(function () {});
+  }
+  function poll() {
+    fetch("state.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(onData).catch(function () {});
+  }
   function onData(d) { last = d; render(); }
-  if (PC.onData) PC.onData(onData);
-  if (PC.data) onData(PC.data);
+  if (!REMOTE) {
+    if (PC.onData) PC.onData(onData);
+    if (PC.data) onData(PC.data);
+  } else {
+    poll();
+    setInterval(poll, 5000);
+  }
   setInterval(function () { if (last) render(); }, 30000);
 })();
 </script>

@@ -15,6 +15,7 @@
  */
 
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import {
   appendFileSync,
   existsSync,
@@ -35,8 +36,9 @@ import { CronStorage } from "./storage.js";
 import type { CronJob } from "./types.js";
 import { keeperConfig, paths } from "./pichamber/config.js";
 import { readAllProjects } from "./pichamber/jobs.js";
-import { isAlive } from "./pichamber/snapshot.js";
-import { appendRun } from "./pichamber/runs.js";
+import { buildSnapshot, isAlive, readKeeperState } from "./pichamber/snapshot.js";
+import { appendRun, readRuns } from "./pichamber/runs.js";
+import { PANEL_HTML } from "./pichamber/panel-html.js";
 
 const HEARTBEAT_MS = 30_000;
 const RESCAN_MS = 30_000;
@@ -409,6 +411,83 @@ const writeHeartbeat = (): void => {
 };
 
 // ---------------------------------------------------------------------------
+// Its own dashboard, on loopback only
+// ---------------------------------------------------------------------------
+
+/**
+ * The rail panel needs a session to exist. This does not: a plain page on
+ * 127.0.0.1 serves the same HTML with a JSON endpoint, so it can be opened in
+ * PiChamber's Browser surface (always on the rail) at any time, with no session
+ * and no PiChamber change.
+ *
+ * Bound to loopback on purpose: nothing outside the container can reach it.
+ */
+const startDashboard = () => {
+  const port = config.port ?? 7788;
+  const snapshot = () => buildSnapshot({
+    projects: readAllProjects(),
+    runs: readRuns(config.historyLimit ?? 200),
+    keeper: readKeeperState(),
+  });
+
+  const action = (command: string, args: string): string => {
+    const [verb, id] = String(args ?? "").trim().split(/\s+/);
+    if (verb === "refresh" || !id) return "ok";
+    for (const project of readAllProjects()) {
+      const job = project.jobs.find((candidate) => candidate.id === id);
+      if (!job) continue;
+      const store = new CronStorage(project.cwd);
+      if (verb === "enable" || verb === "disable") store.updateJob(id, { enabled: verb === "enable" });
+      else if (verb === "remove") store.removeJob(id);
+      else if (verb === "run") fire(job, project.cwd, "request");
+      else return "unknown action";
+      rescan();
+      return verb;
+    }
+    return "no such job";
+  };
+
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const send = (status: number, type: string, body: string) => {
+      response.writeHead(status, { "content-type": type, "cache-control": "no-store" });
+      response.end(body);
+    };
+    if (request.method === "GET" && url.pathname === "/") {
+      return send(200, "text/html; charset=utf-8", PANEL_HTML);
+    }
+    if (request.method === "GET" && url.pathname === "/state.json") {
+      try {
+        return send(200, "application/json", JSON.stringify(snapshot()));
+      } catch (error) {
+        return send(500, "application/json", JSON.stringify({ error: String(error) }));
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/action") {
+      let body = "";
+      request.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 8_192) request.destroy();
+      });
+      request.on("end", () => {
+        try {
+          const parsed = JSON.parse(body || "{}") as { command?: string; args?: string };
+          const result = parsed.command === "sched" ? action("sched", parsed.args ?? "") : "unknown command";
+          send(200, "application/json", JSON.stringify({ ok: true, result }));
+        } catch (error) {
+          send(400, "application/json", JSON.stringify({ ok: false, error: String(error) }));
+        }
+      });
+      return;
+    }
+    send(404, "text/plain", "not found");
+  });
+  server.on("error", (error) => log(`dashboard not started: ${(error as Error).message}`));
+  server.listen(port, "127.0.0.1", () => log(`dashboard http://127.0.0.1:${port}/`));
+  return server;
+};
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -419,6 +498,7 @@ writeHeartbeat();
 rescan();
 
 // Kept ref'd on purpose: these timers are what keeps the keeper alive.
+const dashboard = startDashboard();
 const timers = [
   setInterval(rescan, RESCAN_MS),
   setInterval(drainRequests, REQUEST_POLL_MS),
@@ -432,6 +512,7 @@ const shutdown = (signal: string): void => {
   log(`${signal}: stopping`);
   for (const entry of armed.values()) entry.stop();
   armed.clear();
+  dashboard.close();
   for (const timer of timers) clearInterval(timer);
   releaseLock();
   process.exit(0);

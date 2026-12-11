@@ -13,7 +13,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { OverlayHandle } from "@earendil-works/pi-tui";
 import { Text } from "@earendil-works/pi-tui";
 import { CronScheduler } from "./scheduler.js";
-import { setupPichamber, isKeeperChild } from "./pichamber/index.js";
+import { setupPichamber, isKeeperChild, keeperOwnsUnboundJobs } from "./pichamber/index.js";
 import { loadSettings, type ScheduleSettings, saveSettings } from "./settings.js";
 import { CronStorage } from "./storage.js";
 import { createCronTool } from "./tool.js";
@@ -110,7 +110,10 @@ export default async function (pi: ExtensionAPI) {
   const tool = createCronTool(
     () => storage,
     () => scheduler,
-    () => settings.defaultJobScope ?? "session",
+    // With a keeper configured, a new job belongs to it unless the user asks
+    // for this chat: a session dies after 5 minutes idle, so a chat-bound job
+    // scheduled further out would almost never fire.
+    () => settings.defaultJobScope ?? (keeperOwnsUnboundJobs() ? "workdir" : "session"),
   );
   pi.registerTool(tool);
 
