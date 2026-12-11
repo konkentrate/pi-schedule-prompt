@@ -85,6 +85,7 @@ export const PANEL_HTML = `<!doctype html>
   // Two hosts: PiChamber's frame (window.pichamber) or the keeper's own page
   // (plain HTTP). Same markup and actions, different transport.
   var REMOTE = typeof PC.onData !== "function";
+  var READ_ONLY = false;
   var filter = "all";
   var openId = null;
   var last = null;
@@ -227,13 +228,13 @@ export const PANEL_HTML = `<!doctype html>
     var headless = job.mode === "chat" && job.owner === "other";
     return '<div class="det" data-det="' + esc(job.id) + '">' +
       '<div class="acts">' +
-        '<button data-act="' + (job.enabled ? "disable" : "enable") + '"' + (job.projectMissing ? " disabled" : "") + ">" + (job.enabled ? "Disable" : "Enable") + "</button>" +
-        '<button data-act="run" class="primary"' + (job.projectMissing ? " disabled" : "") + ">" + (headless ? "Run now (headless)" : "Run now") + "</button>" +
-        '<button data-act="remove" class="danger">Remove</button>' +
+        '<button data-act="' + (job.enabled ? "disable" : "enable") + '"' + (job.projectMissing || READ_ONLY ? " disabled" : "") + ">" + (job.enabled ? "Disable" : "Enable") + "</button>" +
+        '<button data-act="run" class="primary"' + (job.projectMissing || READ_ONLY ? " disabled" : "") + ">" + (headless ? "Run now (headless)" : "Run now") + "</button>" +
+        '<button data-act="remove" class="danger"' + (READ_ONLY ? " disabled" : "") + ">Remove</button>" +
       "</div>" +
       '<div class="acts">' +
-        (job.owner === "this" ? "" : '<button data-act="bind"' + (job.inThisFolder ? ' title="It will fire in the chat you are reading"' : ' disabled title="Open a chat in that folder to bind it there"') + ">Use this chat</button>") +
-        (job.mode === "keeper" ? "" : '<button data-act="keeper" title="No chat: it fires on the clock">Keeper mode</button>') +
+        (READ_ONLY ? "" : (job.owner === "this" ? "" : '<button data-act="bind"' + (job.inThisFolder ? ' title="It will fire in the chat you are reading"' : ' disabled title="Open a chat in that folder to bind it there"') + ">Use this chat</button>") +
+        (job.mode === "keeper" ? "" : '<button data-act="keeper" title="No chat: it fires on the clock">Keeper mode</button>')) +
       "</div>" +
       '<div class="kv">' +
         "<span>status</span><b>" + (job.enabled ? "enabled" : "disabled") + " · " + esc(job.type) + " · " + esc(job.mode) + "</b>" +
@@ -276,7 +277,8 @@ export const PANEL_HTML = `<!doctype html>
     var here = "";
     try { here = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { here = ""; }
     var foot = '<div class="foot"><span>' + (here && here !== "UTC" ? "your time · " : "") + "schedules fire in UTC · as of " + esc(utc(d.at)) +
-      "</span>" + (d.keeper && d.keeper.enabled ? "" : '<span class="warn">no keeper</span>') +
+      "</span>" + (d.readOnly ? '<span>read-only here · act inside PiChamber</span>' : "") +
+      (d.keeper && d.keeper.enabled ? "" : '<span class="warn">no keeper</span>') +
       '<button data-act="refresh">Refresh</button></div>';
     root.innerHTML = head + body + foot;
   }
@@ -318,7 +320,7 @@ export const PANEL_HTML = `<!doctype html>
   function poll() {
     fetch("state.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(onData).catch(function () {});
   }
-  function onData(d) { last = d; render(); }
+  function onData(d) { last = d; READ_ONLY = Boolean(d && d.readOnly); render(); }
   if (!REMOTE) {
     if (PC.onData) PC.onData(onData);
     if (PC.data) onData(PC.data);

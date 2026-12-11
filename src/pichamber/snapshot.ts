@@ -190,6 +190,17 @@ export const isAlive = (pid: number): boolean => {
   }
 };
 
+/**
+ * One record per run. A keeper run appends `running` when it starts and a
+ * terminal record when it ends, with the same `(jobId, at)`; the later line
+ * wins, so a finished run never shows up as still running.
+ */
+const oneRecordPerRun = (runs: RunRecord[]): RunRecord[] => {
+  const byRun = new Map<string, RunRecord>();
+  for (const run of runs) byRun.set(`${run.jobId}\u0000${run.at}`, run);
+  return [...byRun.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+};
+
 export interface SnapshotInput {
   projects: ProjectJobs[];
   runs: RunRecord[];
@@ -200,8 +211,9 @@ export interface SnapshotInput {
 }
 
 export const buildSnapshot = ({ projects, runs, keeper, sessionId, sessionCwd, historyLimit = 200 }: SnapshotInput): Snapshot => {
+  const records = oneRecordPerRun(runs);
   const latest = new Map<string, RunRecord>();
-  for (const run of runs) latest.set(run.jobId, run);
+  for (const run of records) latest.set(run.jobId, run);
 
   const jobs: SnapJob[] = [];
   for (const project of projects) {
@@ -292,7 +304,7 @@ export const buildSnapshot = ({ projects, runs, keeper, sessionId, sessionCwd, h
     },
     projects: projectRows,
     jobs,
-    runs: runs.slice(-historyLimit),
+    runs: records.slice(-historyLimit),
   };
 };
 

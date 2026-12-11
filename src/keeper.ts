@@ -39,6 +39,7 @@ import { readAllProjects } from "./pichamber/jobs.js";
 import { buildSnapshot, isAlive, readKeeperState } from "./pichamber/snapshot.js";
 import { appendRun, readRuns } from "./pichamber/runs.js";
 import { PANEL_HTML } from "./pichamber/panel-html.js";
+import { isLoopbackAddress } from "./pichamber/network.js";
 
 const HEARTBEAT_MS = 30_000;
 const RESCAN_MS = 30_000;
@@ -460,8 +461,12 @@ const startDashboard = () => {
     return "no such job";
   };
 
+  const bind = config.bind ?? "127.0.0.1";
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    // Only a request that came from the container's own loopback may change
+    // anything; a published port gets the page read-only.
+    const readOnly = !isLoopbackAddress(request.socket.remoteAddress);
     const send = (status: number, type: string, body: string) => {
       response.writeHead(status, { "content-type": type, "cache-control": "no-store" });
       response.end(body);
@@ -471,7 +476,7 @@ const startDashboard = () => {
     }
     if (request.method === "GET" && url.pathname === "/state.json") {
       try {
-        return send(200, "application/json", JSON.stringify(snapshot()));
+        return send(200, "application/json", JSON.stringify({ ...snapshot(), readOnly }));
       } catch (error) {
         return send(500, "application/json", JSON.stringify({ error: String(error) }));
       }
@@ -489,6 +494,7 @@ const startDashboard = () => {
       }
     }
     if (request.method === "POST" && url.pathname === "/action") {
+      if (readOnly) return send(403, "application/json", JSON.stringify({ ok: false, readOnly: true }));
       let body = "";
       request.on("data", (chunk) => {
         body += chunk;
@@ -508,7 +514,7 @@ const startDashboard = () => {
     send(404, "text/plain", "not found");
   });
   server.on("error", (error) => log(`dashboard not started: ${(error as Error).message}`));
-  server.listen(port, "127.0.0.1", () => log(`dashboard http://127.0.0.1:${port}/`));
+  server.listen(port, bind, () => log(`dashboard on ${bind}:${port}${bind === "127.0.0.1" ? "" : " (read-only from the network)"}`));
   return server;
 };
 
@@ -519,6 +525,35 @@ const startDashboard = () => {
 if (!claimLock()) process.exit(0);
 
 log(`started (pid ${process.pid}) in ${all.root}`);
+
+/**
+ * A run whose terminal record never landed (the keeper was killed, or the
+ * container stopped under it) would otherwise show as "running" forever.
+ * Close those honestly before taking over the clock.
+ */
+const closeDanglingRuns = (): void => {
+  const runs = readRuns(2_000);
+  const byRun = new Map<string, { run: (typeof runs)[number]; jobCwd: string }>();
+  for (const run of runs) byRun.set(`${run.jobId}\u0000${run.at}`, { run, jobCwd: run.cwd });
+  for (const { run, jobCwd } of byRun.values()) {
+    if (run.status !== "running") continue;
+    const started = Date.parse(run.at);
+    appendRun({
+      ...run,
+      status: "killed",
+      error: "the keeper stopped before this run finished",
+      ...(Number.isFinite(started) ? { durationMs: Date.now() - started } : {}),
+    });
+    try {
+      new CronStorage(jobCwd).updateJob(run.jobId, { lastStatus: "error" });
+    } catch {
+      // the job may be gone; the record still tells the truth
+    }
+    log(`${run.jobName}: marked interrupted (no terminal record)`);
+  }
+};
+
+closeDanglingRuns();
 writeHeartbeat();
 rescan();
 

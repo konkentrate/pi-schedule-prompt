@@ -88,6 +88,8 @@ If the owning session file is gone entirely, the row says so
   `pi-provider-litellm`, leaving Pi with no models.
 - `timeoutSec` — per run; SIGTERM, then SIGKILL after 60 s.
 - `historyLimit` — how many runs the panel asks for.
+- `bind` — address for the dashboard (`127.0.0.1` by default; `0.0.0.0` when a
+  quadlet publishes the port).
 - `sessions` — what happens to a run's transcript:
   - `"hidden"` (default) — kept under `schedule-prompts/sessions/`, out of
     PiChamber's conversation list;
@@ -128,6 +130,13 @@ inside the container on purpose: nothing outside can reach it. The port is
 The extension still declares the same UI as a rail panel for whichever session
 you are in; both render `src/pichamber/panel-html.ts` and differ only in how
 they get data (`window.pichamber` vs `fetch`).
+
+To open this page in a normal browser, publish the port on the host's loopback
+(one quadlet line, `PublishPort=127.0.0.1:7788:7788`) and set `"bind": "0.0.0.0"`
+here. A request that did not come from the container's own loopback gets a
+**read-only** page — it cannot change jobs — so a web page open in the same
+browser cannot disable one behind your back. Actions live inside PiChamber (the
+rail panel, or the Browser surface, both of which are loopback).
 
 ## Install
 

@@ -33,8 +33,14 @@ export interface KeeperConfig {
   flags?: string[];
   /** How many recent runs the panel asks for (default 200). */
   historyLimit?: number;
-  /** Loopback port of the keeper's own dashboard (default 7788). */
+  /** Port of the keeper's own dashboard (default 7788). */
   port?: number;
+  /**
+   * Address the dashboard listens on. `127.0.0.1` (default) keeps it inside the
+   * container; `0.0.0.0` lets a quadlet publish it to the host's loopback, where
+   * the page is read-only (see network.ts).
+   */
+  bind?: string;
   /**
    * Where a keeper run's transcript goes.
    * - `"hidden"` (default): written under schedule-prompts/sessions, so the
@@ -106,6 +112,7 @@ export const keeperConfig = (): KeeperConfig => {
       ...(Array.isArray(parsed.flags) ? { flags: parsed.flags.filter((f) => typeof f === "string") } : {}),
       ...(Number.isInteger(parsed.historyLimit) ? { historyLimit: parsed.historyLimit as number } : {}),
       ...(Number.isInteger(parsed.port) ? { port: parsed.port as number } : {}),
+      ...(typeof parsed.bind === "string" && parsed.bind ? { bind: parsed.bind } : {}),
       ...(parsed.sessions === "hidden" || parsed.sessions === "visible" || parsed.sessions === "none"
         ? { sessions: parsed.sessions }
         : {}),
